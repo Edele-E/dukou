@@ -273,6 +273,11 @@ html.skin-goth .pgbox{border-radius:2px}
 .mchip:active{transform:scale(.97)}
 html.skin-goth .mchip{border-radius:2px}
 html.skin-goth.gm-d .mchip{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.35)}
+
+.lxov{position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.72);display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 14px) 14px calc(env(safe-area-inset-bottom) + 14px)}
+.lxbox{flex:1;overflow:auto;border-radius:10px;-webkit-overflow-scrolling:touch}
+.lxbox img{width:100%;display:block}
+.lxbar{display:flex;gap:10px;margin-top:12px}.lxbar .btn{flex:1;justify-content:center}
 </style>
 </head>
 <body>
@@ -308,6 +313,7 @@ if(NATIVE){
 const LS_KEY='relayvault.v1';
 const WORKER_CODE="export default {\n  async fetch(req) {\n    const cors = {\n      'Access-Control-Allow-Origin': '*',\n      'Access-Control-Allow-Headers': 'Authorization, New-Api-User, Content-Type',\n      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',\n      'Access-Control-Max-Age': '86400'\n    };\n    if (req.method === 'OPTIONS') return new Response(null, { headers: cors });\n    const target = new URL(req.url).searchParams.get('url') || '';\n    if (!/^https?:\\/\\//i.test(target)) return new Response('missing url', { status: 400, headers: cors });\n    const h = new Headers();\n    for (const k of ['authorization', 'new-api-user', 'content-type']) {\n      const v = req.headers.get(k); if (v) h.set(k, v);\n    }\n    const r = await fetch(target, { method: req.method, headers: h, body: ['GET', 'HEAD'].includes(req.method) ? null : req.body });\n    const out = new Response(r.body, r);\n    for (const [k, v] of Object.entries(cors)) out.headers.set(k, v);\n    return out;\n  }\n};";
 const I={
+  longimg:'<svg viewBox="0 0 24 24"><rect x="5" y="2.5" width="14" height="19" rx="2"/><path d="M8.5 7h7M8.5 10.5h7M12 13v5.5M9.5 16l2.5 2.5 2.5-2.5"/></svg>',
   plus:'<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   back:'<svg viewBox="0 0 24 24"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>',
   edit:'<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M14 6l4 4"/></svg>',
@@ -677,12 +683,134 @@ function renderRDetail(){
   $('#app').innerHTML=`
   <div class="top"><button class="ib" data-act="back">${I.back}</button><div class="title">Repo</div>
     <button class="ib ${r.fav?'favon':''}" data-act="fav" title="收藏">${I.star}</button>
-    <button class="ib" data-act="redit">${I.edit}</button><button class="ib" data-act="rdel">${I.trash}</button></div>
+    <button class="ib" data-act="rexport" title="导出长图">${I.longimg}</button><button class="ib" data-act="redit">${I.edit}</button><button class="ib" data-act="rdel">${I.trash}</button></div>
   <div class="r1" style="align-items:center"><div class="big" style="flex:1">${esc(r.title||'无标题')}</div><button class="ib" data-act="copyf" data-f="title">${I.copy}</button></div>
   <div class="note1" style="white-space:normal">${sn?(t?`<a href="#" class="tag g" data-act="detail" data-id="${t.id}" style="text-decoration:none">${esc(sn)} ›</a>`:`<span class="tag g">${esc(sn)}</span>`):''}${r.rating?`<span class="rst" style="margin-right:8px">${stars(r.rating)}</span>`:''}${ymd(r.createdAt)}</div>
   ${r.body?`<div class="panel"><div class="vr" style="display:flex;align-items:flex-start;gap:4px"><div class="v" style="flex:1;white-space:pre-wrap;word-break:break-word;line-height:1.75">${esc(r.body)}</div><button class="ib" data-act="copyf" data-f="body">${I.copy}</button></div></div>`:''}
   ${r.images.length?`<div class="gal">${r.images.map((u,i)=>`<img src="${u}" alt="" data-act="viewImg" data-i="${i}">`).join('')}</div>`:''}
   <div class="small" style="margin-top:16px">写于 ${fmtTime(r.createdAt)}${r.updatedAt-r.createdAt>60000?' · 修改于 '+fmtTime(r.updatedAt):''}</div>`;
+}
+/* ---------- Repo 导出长图 ---------- */
+function lxLoadImg(src){return new Promise(r=>{if(!src)return r(null);const im=new Image();im.onload=()=>r(im);im.onerror=()=>r(null);im.src=src})}
+function lxWrap(ctx,text,maxW){
+  const out=[];String(text||'').split('\n').forEach(par=>{
+    if(!par){out.push('');return}
+    const seg=window.Intl&&Intl.Segmenter?new Intl.Segmenter('zh',{granularity:'grapheme'}):null;const toks=[];(par.match(/[A-Za-z0-9_\-\.\/:@#%&=\?\+~]+|\s+|[^A-Za-z0-9_\-\.\/:@#%&=\?\+~\s]+/gu)||[]).forEach(t=>{if(/^[A-Za-z0-9_\-\.\/:@#%&=\?\+~]+$|^\s+$/.test(t)||!seg)toks.push(...(seg?[t]:Array.from(t.match(/[A-Za-z0-9_\-\.\/:@#%&=\?\+~]+|\s+/)?[t]:t)));else for(const g of seg.segment(t))toks.push(g.segment)});let line='';
+    for(let t of toks){
+      if(ctx.measureText(line+t).width<=maxW||(line&&/^[，。、！？；：）」』】》,.!?;:)\]”’…]+$/.test(t))){line+=t;continue}
+      if(line.trim())out.push(line.replace(/\s+$/,''));line='';t=t.replace(/^\s+/,'');
+      while(ctx.measureText(t).width>maxW){let k=1;while(k<t.length&&ctx.measureText(t.slice(0,k+1)).width<=maxW)k++;out.push(t.slice(0,k));t=t.slice(k)}
+      line=t;
+    }
+    out.push(line.replace(/\s+$/,''));
+  });return out;
+}
+function lxRR(ctx,x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath()}
+function lxCross(ctx,cx,cy,s,col){ctx.save();ctx.fillStyle=col;ctx.fillRect(cx-s*.09,cy-s*.5,s*.18,s);ctx.fillRect(cx-s*.33,cy-s*.22,s*.66,s*.18);ctx.restore()}
+function lxHeart(ctx,cx,cy,s,col){ctx.save();ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(cx,cy+s*.35);ctx.bezierCurveTo(cx-s*.7,cy-s*.15,cx-s*.3,cy-s*.65,cx,cy-s*.25);ctx.bezierCurveTo(cx+s*.3,cy-s*.65,cx+s*.7,cy-s*.15,cx,cy+s*.35);ctx.fill();ctx.restore()}
+async function renderRepoImage(r){
+  const sk=theme.skin||'glass',goth=sk!=='glass',dark=sk==='gothD'||(!goth&&theme.tint==='dark');
+  const W=1080,P=goth?64:60,CP=goth?70:64,IW=W-2*P-2*CP,SC=1;
+  const serif='"Times New Roman","Songti SC","Noto Serif CJK SC","Source Han Serif SC",serif';
+  const sans='-apple-system,"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif';
+  const FF=goth?serif:sans;
+  const ink=goth?(dark?'#f1f1f3':'#1b1b1f'):(theme.ink||'#26303c');
+  const mut=goth?(dark?'rgba(241,241,243,.62)':'rgba(27,27,31,.55)'):(dark?'rgba(238,241,248,.6)':'rgba(38,48,60,.55)');
+  const acc=goth?ink:(theme.accent||'#58779a');
+  const sn=repoSiteName(r);
+  const imgs=(await Promise.all((r.images||[]).map(lxLoadImg))).filter(Boolean);
+  const userBg=theme.bgType==='image'?await lxLoadImg(localStorage.getItem(BG_KEY)):null;
+  let gbg=null;if(goth&&!userBg){const v=getComputedStyle(document.documentElement).getPropertyValue(sk==='gothL'?'--goth-l-bg':'--goth-d-bg');const m=v.match(/url\(["']?(data:[^"')]+)/);if(m)gbg=await lxLoadImg(m[1])}
+  const m=document.createElement('canvas').getContext('2d');
+  // ---- measure
+  const fT=`700 ${goth?66:62}px ${FF}`,fB=`400 38px ${FF}`,fM=`400 30px ${FF}`;
+  m.font=fT;const tl=lxWrap(m,r.title||'无标题',IW);
+  m.font=fB;const bl=r.body?lxWrap(m,r.body,IW):[];
+  const LT=goth?84:80,LB=66;
+  let h=CP+44+30;            // top label
+  h+=tl.length*LT+18;       // title
+  h+=56+60;                 // meta row
+  h+=bl.length?30+bl.length*LB+10:0;
+  const ih=imgs.map(im=>Math.round(IW*im.height/im.width));
+  ih.forEach(x=>h+=36+x);
+  h+=60+34+CP;              // footer
+  const cardH=h,H=P+90+cardH+P+70;
+  const scale=H>30000?30000/H:1;
+  const cv=document.createElement('canvas');cv.width=Math.round(W*scale);cv.height=Math.round(H*scale);
+  const c=cv.getContext('2d');c.scale(scale,scale);c.textBaseline='alphabetic';
+  // ---- background
+  if(userBg||gbg){
+    const im=userBg||gbg;
+    if(userBg){const k=Math.max(W/im.width,H/im.height);c.drawImage(im,(W-im.width*k)/2,(H-im.height*k)/2,im.width*k,im.height*k)}
+    else{const k=W/im.width,th=im.height*k;for(let y=0;y<H;y+=th)c.drawImage(im,0,y,W,th)}
+    if(theme.dim&&userBg){c.fillStyle=`rgba(0,0,0,${theme.dim/100})`;c.fillRect(0,0,W,H)}
+  }else{
+    const g=c.createLinearGradient(0,0,W*.4,H);
+    if(dark){g.addColorStop(0,'#141a2b');g.addColorStop(1,'#27304a')}else{g.addColorStop(0,'#f3f6fa');g.addColorStop(1,'#dfe5ee')}
+    c.fillStyle=g;c.fillRect(0,0,W,H);
+    [[.15,.06,.55],[.9,.3,.5],[.2,.7,.6],[.85,.95,.5]].forEach(([x,y,rr],i)=>{const rg=c.createRadialGradient(W*x,H*y,0,W*x,H*y,W*rr);rg.addColorStop(0,acc+(i%2?'38':'2a'));rg.addColorStop(1,acc+'00');c.fillStyle=rg;c.fillRect(0,0,W,H)});
+  }
+  // ---- header above card
+  c.fillStyle=goth?(dark?'#f1f1f3':'#1b1b1f'):ink;c.font=`700 34px ${FF}`;c.textAlign='center';
+  const hdr=goth?(dark?'♡  渡 口 · R E P O  ♡':'✝  渡 口 · R E P O  ✝'):'渡口 · Repo';
+  if(goth){c.save();c.fillStyle=dark?'rgba(0,0,0,.55)':'rgba(255,255,255,.75)';const tw=c.measureText(hdr).width+60;c.fillRect(W/2-tw/2,P+14,tw,58);c.restore();c.fillStyle=dark?'#f1f1f3':'#1b1b1f'}
+  c.fillText(hdr,W/2,P+56);c.textAlign='left';
+  // ---- card
+  const X=P,Y=P+90,CW=W-2*P;
+  c.save();
+  if(goth){
+    c.shadowColor='rgba(0,0,0,.35)';c.shadowBlur=30;c.shadowOffsetY=10;
+    c.fillStyle=dark?'rgba(22,22,26,.86)':'rgba(250,250,252,.88)';c.fillRect(X,Y,CW,cardH);c.restore();c.save();
+    const lc=dark?'rgba(255,255,255,.85)':'#1b1b1f';c.strokeStyle=lc;
+    c.lineWidth=3;c.strokeRect(X+10,Y+10,CW-20,cardH-20);c.lineWidth=1.5;c.strokeRect(X+20,Y+20,CW-40,cardH-40);
+    if(dark){c.setLineDash([10,9]);c.lineWidth=2;c.strokeStyle='rgba(255,255,255,.55)';c.strokeRect(X+30,Y+30,CW-60,cardH-60);c.setLineDash([]);
+      for(let x=X+18;x<X+CW-10;x+=26){c.fillStyle='rgba(255,255,255,.9)';c.beginPath();c.arc(x,Y+4,4,0,7);c.arc(x,Y+cardH-4,4,0,7);c.fill()}
+      [[X+20,Y+20],[X+CW-20,Y+20],[X+20,Y+cardH-20],[X+CW-20,Y+cardH-20]].forEach(([a,b])=>{c.fillStyle='#fff';c.beginPath();c.arc(a,b,7,0,7);c.fill()});
+    }else{[[X+20,Y+20],[X+CW-20,Y+20],[X+20,Y+cardH-20],[X+CW-20,Y+cardH-20]].forEach(([a,b])=>{c.fillStyle='rgba(250,250,252,1)';c.fillRect(a-16,b-16,32,32);lxCross(c,a,b,34,'#1b1b1f')})}
+  }else{
+    c.shadowColor=dark?'rgba(0,0,0,.4)':'rgba(40,60,90,.16)';c.shadowBlur=50;c.shadowOffsetY=16;
+    lxRR(c,X,Y,CW,cardH,44);c.fillStyle=dark?'rgba(22,27,40,.78)':'rgba(255,255,255,.72)';c.fill();c.restore();c.save();
+    lxRR(c,X+1.5,Y+1.5,CW-3,cardH-3,43);c.lineWidth=3;c.strokeStyle=dark?'rgba(255,255,255,.22)':'rgba(255,255,255,.95)';c.stroke();
+    const gl=c.createLinearGradient(0,Y,0,Y+260);gl.addColorStop(0,dark?'rgba(255,255,255,.10)':'rgba(255,255,255,.55)');gl.addColorStop(1,'rgba(255,255,255,0)');lxRR(c,X+3,Y+3,CW-6,260,41);c.fillStyle=gl;c.fill();
+  }
+  c.restore();
+  // ---- content
+  let y=Y+CP+30;const x0=X+CP;
+  c.fillStyle=mut;c.font=`600 26px ${goth?'"Courier New",monospace':FF}`;c.fillText((goth?'NO. ':'REPO · ')+ymd(r.createdAt),x0,y);y+=44;
+  c.fillStyle=ink;c.font=fT;tl.forEach(l=>{y+=LT;c.fillText(l,x0,y-18)});y+=18;
+  // meta
+  let mx=x0;const my=y+10;
+  if(sn){c.font=`500 30px ${FF}`;const t=(goth?(dark?'♡ ':'✝ '):'')+sn,tw=c.measureText(t).width+40;
+    if(goth){c.fillStyle=dark?'rgba(255,255,255,.12)':'rgba(0,0,0,.05)';c.fillRect(mx,my,tw,52);c.strokeStyle=dark?'rgba(255,255,255,.6)':'#1b1b1f';c.lineWidth=1.5;c.strokeRect(mx,my,tw,52)}
+    else{lxRR(c,mx,my,tw,52,18);c.fillStyle=acc+'22';c.fill();c.strokeStyle=acc+'66';c.lineWidth=1.5;c.stroke()}
+    c.fillStyle=goth?ink:acc;c.fillText(t,mx+20,my+37);mx+=tw+22}
+  if(r.rating){c.font=`400 34px ${FF}`;for(let i=0;i<5;i++){c.fillStyle=goth?(i<r.rating?ink:mut):(i<r.rating?'#e0a526':'rgba(150,150,150,.35)');if(goth&&dark&&i<r.rating)lxHeart(c,mx+18,my+26,34,ink);else if(goth&&dark)lxHeart(c,mx+18,my+26,34,'rgba(255,255,255,.25)');else c.fillText('★',mx,my+39);mx+=40}}
+  y+=56+60;
+  // divider
+  const div=yy=>{c.save();if(goth){c.strokeStyle=dark?'rgba(255,255,255,.5)':'rgba(27,27,31,.6)';c.lineWidth=1.5;c.setLineDash(dark?[6,8]:[]);c.beginPath();c.moveTo(x0,yy);c.lineTo(x0+IW/2-30,yy);c.moveTo(x0+IW/2+30,yy);c.lineTo(x0+IW,yy);c.stroke();c.setLineDash([]);dark?lxHeart(c,x0+IW/2,yy+2,26,'rgba(255,255,255,.85)'):lxCross(c,x0+IW/2,yy,28,'#1b1b1f')}else{const g=c.createLinearGradient(x0,0,x0+IW,0);g.addColorStop(0,acc+'00');g.addColorStop(.5,acc+'88');g.addColorStop(1,acc+'00');c.fillStyle=g;c.fillRect(x0,yy-1,IW,2)}c.restore()};
+  if(bl.length){div(y-28);y+=24;c.fillStyle=ink;c.font=fB;bl.forEach(l=>{y+=LB;c.fillText(l,x0,y-20)});y+=10}
+  imgs.forEach((im,i)=>{y+=36;c.save();if(goth){c.drawImage(im,x0,y,IW,ih[i]);c.strokeStyle=dark?'rgba(255,255,255,.7)':'#1b1b1f';c.lineWidth=2;c.strokeRect(x0-6,y-6,IW+12,ih[i]+12)}else{lxRR(c,x0,y,IW,ih[i],26);c.clip();c.drawImage(im,x0,y,IW,ih[i])}c.restore();y+=ih[i]});
+  y+=60;div(y-26);
+  c.fillStyle=mut;c.font=fM;c.textAlign='center';c.fillText('写于 '+ymd(r.createdAt)+(r.updatedAt-r.createdAt>60000?'  ·  修改于 '+ymd(r.updatedAt):''),W/2,y+20);
+  // bottom brand
+  c.font=`600 26px ${FF}`;c.fillStyle=goth?(dark?'rgba(255,255,255,.75)':'rgba(27,27,31,.7)'):mut;
+  if(goth){const bt='— 渡口 —',bw=c.measureText(bt).width+40;c.fillStyle=dark?'rgba(0,0,0,.5)':'rgba(255,255,255,.7)';c.fillRect(W/2-bw/2,Y+cardH+20,bw,44);c.fillStyle=dark?'#f1f1f3':'#1b1b1f'}
+  c.fillText(goth?'— 渡口 —':'由 渡口 导出',W/2,Y+cardH+52);c.textAlign='left';
+  return cv;
+}
+async function exportRepoImage(r){
+  toast('正在生成长图…');
+  let cv;try{cv=await renderRepoImage(r)}catch(e){toast('生成失败：'+e.message);return}
+  const url=cv.toDataURL('image/png');
+  const ov=document.createElement('div');ov.className='lxov';
+  ov.innerHTML=`<div class="lxbox"><img src="${url}" alt=""></div><div class="lxbar"><button class="btn" data-x="close">关闭</button><button class="btn pri" data-x="save">${NATIVE?'保存到相册':'下载图片'}</button></div>`;
+  document.body.appendChild(ov);
+  const name=`渡口Repo-${(r.title||'无标题').replace(/[\\/:*?"<>|\s]+/g,'_').slice(0,30)}-${today()}.png`;
+  ov.addEventListener('click',e=>{const b=e.target.closest('[data-x]');if(!b)return;
+    if(b.dataset.x==='close'){ov.remove();return}
+    if(NATIVE&&NATIVE.saveImage){toast(NATIVE.saveImage(name,url.split(',')[1])||'已保存');return}
+    const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();toast('已下载');
+  });
 }
 function renderREdit(){
   const d=ui.draft,known=d.siteId&&state.sites.some(x=>x.id===d.siteId);
@@ -1145,6 +1273,7 @@ document.addEventListener('click',e=>{
   const el=e.target.closest('[data-act]');if(!el)return;
   switch(el.dataset.act){
     case'pgToggle':ui.pgOpen=!ui.pgOpen;if(ui.pgOpen)pgCur=pgGen();pgRefresh();el.innerHTML=I.refresh+(ui.pgOpen?'收起生成器':'随机生成');break;
+    case'rexport':{const t=state.repos.find(x=>x.id===ui.id);if(t)exportRepoImage(t);break}
     case'copyM':copy(el.dataset.v);break;
     case'copyAllM':{const t=state.sites.find(x=>x.id===ui.id);if(t)copy(t.models.filter(m=>m.value).map(m=>m.value).join(','));break}
     case'pgRoll':pgCur=pgGen();pgRefresh();break;
